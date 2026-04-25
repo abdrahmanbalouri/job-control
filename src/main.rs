@@ -28,7 +28,7 @@ fn exec_command(
     history_current_dir: &mut PathBuf,
     hist: &Vec<String>,
     home: &PathBuf,
-    last_command_staus: i32,
+    last_command_status: i32,
 ) -> i32 {
     match command {
         "echo" => echo(args),
@@ -43,7 +43,7 @@ fn exec_command(
         "history" => history(hist),
         "exit" => {
             if args.len() == 0 {
-                exit(last_command_staus);
+                exit(last_command_status);
             } else {
                 match args[0].parse::<i32>() {
                     Ok(code) => exit(code),
@@ -59,9 +59,31 @@ fn exec_command(
             0
         }
         _ => {
-            print_error(&format!("Command <{}\x1b[31m> not found", command));
-            127
+            execute_external_command(command, args, current_dir)
         }
+    }
+}
+
+fn execute_external_command(command: &str, args: &[String], current_dir: &mut PathBuf) -> i32 {
+    let output = std::process::Command::new(command)
+        .args(args)
+        .current_dir(current_dir)
+        .output();
+    
+    match output {
+        Ok(out) => {
+            if !out.stdout.is_empty() {
+                print!("{}", String::from_utf8_lossy(&out.stdout));
+            }
+            if !out.stderr.is_empty() {
+                eprint!("{}", String::from_utf8_lossy(&out.stderr));
+            }
+            out.status.code().unwrap_or(1)
+        },
+        Err(_) => {
+            print_error(&format!("Command <{}> not found", command));
+            127
+        }, // Command not found or failed to execute
     }
 }
 
@@ -69,8 +91,9 @@ fn exec_command(
 ///
 /// # Returns
 /// - `Ok(())` on clean exit, or an `io::Error` if writing to stdout/stderr fails.
-fn main() -> Result<(),io::Error> {
-    write!(stdout(),
+fn main() -> Result<(), io::Error> {
+    write!(
+        stdout(),
         "\x1b[1;31m
      ██████╗     ███████╗██╗  ██╗███████╗██╗     ██╗     
     ██╔═████╗    ██╔════╝██║  ██║██╔════╝██║     ██║     
@@ -95,7 +118,7 @@ fn main() -> Result<(),io::Error> {
         }
     };
 
-    let mut last_command_staus = 0;
+    let mut last_command_status = 0;
     if let Err(_) = ctrlc::set_handler(|| {}) {
         print_error("Error setting Ctrl+C handler");
     };
@@ -155,10 +178,10 @@ fn main() -> Result<(),io::Error> {
             &mut history_current_dir,
             &hist,
             &home,
-            last_command_staus,
+            last_command_status,
         );
-        
-        last_command_staus = output;
+
+        last_command_status = output;
 
         // Add to history if entry has non-whitespace characters
         if entry.split_whitespace().collect::<Vec<_>>().len() != 0 {
